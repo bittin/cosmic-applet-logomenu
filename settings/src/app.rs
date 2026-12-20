@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::config::{load_config, update_config};
-use cosmic::app::context_drawer;
-use cosmic::app::context_drawer::ContextDrawer;
 use cosmic::cosmic_config::Config;
 use cosmic::iced::widget::rule;
 use cosmic::iced::{Alignment, Length, Radius};
 use cosmic::prelude::*;
 use cosmic::theme;
 use cosmic::widget::{
-    self, Space, about, about::About, container, dropdown, menu, scrollable, settings, toggler,
+    self, ContextDrawer, Space, about, about::About, container, context_drawer, dropdown, menu,
+    scrollable, settings, toggler,
 };
 use liblog::fl;
 use liblog::{IMAGES, MenuItem, MenuItemType, MenuItems, PowerActionOption};
@@ -172,20 +171,13 @@ impl cosmic::Application for AppModel {
         vec![menu_bar.into()]
     }
 
-    fn context_drawer(&self) -> Option<context_drawer::ContextDrawer<'_, Self::Message>> {
-        if !self.core.window.show_context {
-            return None;
-        }
-
+    fn context_drawer(&self) -> ContextDrawer<'_, Self::Message> {
         match self.context_page {
-            ContextPage::About => Some(ContextDrawer {
-                title: Some("About".into()),
-                content: about(&self.about_page, |s| Message::OpenUrl(s.to_string())),
-                on_close: Message::ToggleContextPage(ContextPage::About),
-                header: None,
-                actions: None,
-                footer: None,
-            }),
+            ContextPage::About => context_drawer(
+                about(&self.about_page, |s| Message::OpenUrl(s.to_string())),
+                Message::ToggleContextPage(ContextPage::About),
+            )
+            .title("About"),
         }
     }
 
@@ -600,10 +592,10 @@ impl cosmic::Application for AppModel {
 
             Message::ToggleContextPage(context_page) => {
                 if self.context_page == context_page {
-                    self.core.window.show_context = !self.core.window.show_context;
+                    self.core.toggle_show_context();
                 } else {
                     self.context_page = context_page;
-                    self.core.window.show_context = true;
+                    self.core.set_show_context(true);
                 }
             }
 

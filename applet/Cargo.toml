@@ -1,21 +1,22 @@
 [package]
 name = "cosmic-ext-applet-logomenu"
-version = "0.9.0"
-edition = "2024"
-license = "GPL-3.0"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [build-dependencies]
 xdgen = "0.1.0"
 
 [dependencies]
-serde = "1.0.229"
-zbus = { version = "5.19.0", default-features = false }
-logind-zbus = "5.3.2"
+serde.workspace = true
+zbus = { version = "6.8.0", default-features = false }
+cosmic-login1-zbus = { git = "https://github.com/pop-os/dbus-settings-bindings", rev = "895b6a1015cd82f1f78de4f766584c0f3cbe8200" }
 rustix = { version = "1.1.6", features = ["process"] }
-liblog = { path = "../liblog" }
+liblog.workspace = true
 
 [dependencies.libcosmic]
-git = "https://github.com/pop-os/libcosmic.git"
+workspace = true
 default-features = false
 features = ["applet", "applet-token", "dbus-config", "wayland"]
 

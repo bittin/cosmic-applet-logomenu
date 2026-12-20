@@ -89,11 +89,7 @@ impl Application for LogoMenu {
         {
             // Load custom logo
             cosmic::widget::icon::from_svg_bytes(fs::read(&self.config.custom_logo_path).unwrap())
-                .symbolic(if self.config.custom_logo_path.contains("-symbolic.svg") {
-                    true
-                } else {
-                    false
-                })
+                .symbolic(self.config.custom_logo_path.contains("-symbolic.svg"))
         } else {
             // Get the current logo with appropriate fallback
             let selected_logo_name = if IMAGES.contains_key(&self.config.logo) {
@@ -106,9 +102,25 @@ impl Application for LogoMenu {
             cosmic::widget::icon::from_svg_bytes(logo_bytes.0).symbolic(logo_bytes.1)
         };
 
+        // Size the logo as a non-symbolic icon regardless of its type so every logo gets the same footprint
+        let symbolic = logo_widget.symbolic;
+        let suggested = self.core.applet.suggested_size(false);
+        let logo = widget::icon(logo_widget)
+            .class(if symbolic {
+                cosmic::theme::Svg::Custom(std::rc::Rc::new(|theme| {
+                    cosmic::iced::widget::svg::Style {
+                        color: Some(theme.cosmic().background(theme.transparent).on.into()),
+                    }
+                }))
+            } else {
+                cosmic::theme::Svg::default()
+            })
+            .width(cosmic::iced::Length::Fixed(suggested.0 as f32))
+            .height(cosmic::iced::Length::Fixed(suggested.1 as f32));
+
         self.core
             .applet
-            .icon_button_from_handle(logo_widget)
+            .button_from_element(logo, false)
             .on_press(Message::TogglePopup)
             .padding(0)
             .into()
