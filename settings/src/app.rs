@@ -761,6 +761,7 @@ impl cosmic::Application for AppModel {
                         }
                         _ => None,
                     },
+                    keybind: None,
                 };
                 self.menu_items.splice(0..0, vec![new_item.clone()]);
 

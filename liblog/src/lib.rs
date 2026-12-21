@@ -82,6 +82,7 @@ pub struct MenuItem {
     pub item_type: MenuItemType,
     pub label: Option<String>,
     pub command: Option<String>,
+    pub keybind: Option<char>,
 }
 impl MenuItem {
     pub fn item_type(&self) -> MenuItemType {
@@ -92,6 +93,9 @@ impl MenuItem {
     }
     pub fn command(&self) -> Option<String> {
         self.command.clone()
+    }
+    pub fn keybind(&self) -> Option<char> {
+        self.keybind.clone()
     }
 }
 
@@ -113,96 +117,115 @@ impl Default for MenuItems {
                     item_type: MenuItemType::LaunchAction,
                     label: Some(fl!("about-system")),
                     command: Some(String::from("cosmic-settings about")),
+                    keybind: None,
                 },
                 MenuItem {
                     item_type: MenuItemType::Divider,
                     label: None,
                     command: None,
+                    keybind: None,
                 },
                 MenuItem {
                     item_type: MenuItemType::LaunchAction,
                     label: Some(fl!("applications")),
                     command: Some(String::from("cosmic-app-library")),
+                    keybind: None,
                 },
                 MenuItem {
                     item_type: MenuItemType::LaunchAction,
                     label: Some(fl!("launcher")),
                     command: Some(String::from("cosmic-launcher")),
+                    keybind: None,
                 },
                 MenuItem {
                     item_type: MenuItemType::LaunchAction,
                     label: Some(fl!("workspaces")),
                     command: Some(String::from("cosmic-workspaces")),
+                    keybind: None,
                 },
                 MenuItem {
                     item_type: MenuItemType::Divider,
                     label: None,
                     command: None,
+                    keybind: None,
                 },
                 MenuItem {
                     item_type: MenuItemType::LaunchAction,
                     label: Some(fl!("terminal")),
                     command: Some(String::from("cosmic-term")),
+                    keybind: None,
                 },
                 MenuItem {
                     item_type: MenuItemType::LaunchAction,
                     label: Some(fl!("files")),
                     command: Some(String::from("cosmic-files")),
+                    keybind: None,
                 },
                 MenuItem {
                     item_type: MenuItemType::LaunchAction,
                     label: Some(fl!("software")),
                     command: Some(String::from("cosmic-store")),
+                    keybind: None,
                 },
                 MenuItem {
                     item_type: MenuItemType::LaunchAction,
                     label: Some(fl!("settings")),
                     command: Some(String::from("cosmic-settings")),
+                    keybind: None,
                 },
                 MenuItem {
                     item_type: MenuItemType::Divider,
                     label: None,
                     command: None,
+                    keybind: None,
                 },
                 MenuItem {
                     item_type: MenuItemType::PowerAction,
                     label: Some(fl!("lock")),
                     command: Some(String::from("Lock")),
+                    keybind: None,
                 },
                 MenuItem {
                     item_type: MenuItemType::PowerAction,
                     label: Some(fl!("logout")),
                     command: Some(String::from("Logout")),
+                    keybind: None,
                 },
                 MenuItem {
                     item_type: MenuItemType::PowerAction,
                     label: Some(fl!("suspend")),
                     command: Some(String::from("Suspend")),
+                    keybind: None,
                 },
                 MenuItem {
                     item_type: MenuItemType::Divider,
                     label: None,
                     command: None,
+                    keybind: None,
                 },
                 MenuItem {
                     item_type: MenuItemType::PowerAction,
                     label: Some(fl!("restart")),
                     command: Some(String::from("Restart")),
+                    keybind: None,
                 },
                 MenuItem {
                     item_type: MenuItemType::PowerAction,
                     label: Some(fl!("shutdown")),
                     command: Some(String::from("Shutdown")),
+                    keybind: None,
                 },
                 MenuItem {
                     item_type: MenuItemType::Divider,
                     label: None,
                     command: None,
+                    keybind: None,
                 },
                 MenuItem {
                     item_type: MenuItemType::LaunchAction,
                     label: Some(fl!("menu-settings").to_string()),
                     command: Some(String::from("cosmic-ext-logomenu-settings")),
+                    keybind: None,
                 },
             ],
         }
