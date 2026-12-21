@@ -2,10 +2,13 @@
 
 use crate::config::{load_config, update_config};
 use cosmic::cosmic_config::Config;
+use cosmic::iced::clipboard::dnd::DndAction;
+use cosmic::iced::clipboard::mime::{AllowedMimeTypes, AsMimeTypes};
 use cosmic::iced::widget::rule;
 use cosmic::iced::{Alignment, Length, Radius};
 use cosmic::prelude::*;
 use cosmic::theme;
+use cosmic::widget::dnd_destination::dnd_destination_for_data;
 use cosmic::widget::{
     self, ContextDrawer, Space, about, about::About, container, context_drawer, dropdown, menu,
     scrollable, settings, toggler,
@@ -13,6 +16,7 @@ use cosmic::widget::{
 use liblog::fl;
 use liblog::{IMAGES, MenuItem, MenuItemType, MenuItems, PowerActionOption};
 use rfd::FileDialog;
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 
@@ -20,6 +24,104 @@ const APP_ICON: &[u8] =
     include_bytes!("../../res/icons/hicolor/scalable/apps/dev.cappsy.CosmicExtAppletLogoMenu.svg");
 const CONFIG_VER: u64 = 1;
 const CONFIG_ID: &str = "dev.cappsy.CosmicExtAppletLogoMenu";
+const MENU_ITEM_DND_MIME: &str = "application/x-logomenu-menu-item";
+const DRAG_PREVIEW_WIDTH: f32 = 360.0;
+
+fn card_style(theme: &cosmic::Theme, is_dragged: bool) -> cosmic::iced::widget::container::Style {
+    let cosmic = theme.cosmic();
+    let mut style = cosmic::iced::widget::container::Style {
+        border: cosmic::iced::Border {
+            radius: cosmic.radius_s().into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    if is_dragged {
+        let mut tint = cosmic::iced::Color::from(cosmic.accent_color());
+        tint.a = 0.1;
+        style.background = Some(tint.into());
+        style.border.color = cosmic.accent_color().into();
+        style.border.width = 2.0;
+    } else {
+        style.background = Some(cosmic::iced::Color::from(cosmic.bg_component_color()).into());
+    }
+    style
+}
+
+fn divider_rule<'a>() -> Element<'a, Message> {
+    widget::divider::horizontal::default()
+        .class(theme::Rule::custom(|theme| {
+            let divider_color = theme.cosmic().on_primary_component_color();
+            rule::Style {
+                color: cosmic::iced::Color::from_rgb(
+                    divider_color.red,
+                    divider_color.green,
+                    divider_color.blue,
+                ),
+                snap: false,
+                radius: Radius::new(0),
+                fill_mode: rule::FillMode::Full,
+            }
+        }))
+        .into()
+}
+
+fn menu_item_drag_preview(
+    label: String,
+    type_icon: &'static str,
+    is_divider: bool,
+) -> Element<'static, ()> {
+    let content: Element<'static, ()> = if is_divider {
+        widget::divider::horizontal::default()
+            .width(Length::Fill)
+            .into()
+    } else {
+        widget::row::with_capacity(2)
+            .spacing(theme::spacing().space_xs)
+            .align_y(Alignment::Center)
+            .push(widget::icon::from_name(type_icon).size(24))
+            .push(widget::text::body(label).width(Length::Fill))
+            .into()
+    };
+
+    container(content)
+        .padding(8)
+        .width(Length::Fixed(DRAG_PREVIEW_WIDTH))
+        .class(theme::Container::custom(|theme| card_style(theme, false)))
+        .into()
+}
+
+#[derive(Clone, Debug)]
+struct MenuItemDrag(usize);
+
+impl AsMimeTypes for MenuItemDrag {
+    fn available(&self) -> Cow<'static, [String]> {
+        Cow::Owned(vec![MENU_ITEM_DND_MIME.to_string()])
+    }
+
+    fn as_bytes(&self, mime_type: &str) -> Option<Cow<'static, [u8]>> {
+        (mime_type == MENU_ITEM_DND_MIME)
+            .then(|| Cow::Owned((self.0 as u64).to_le_bytes().to_vec()))
+    }
+}
+
+impl TryFrom<(Vec<u8>, String)> for MenuItemDrag {
+    type Error = ();
+
+    fn try_from((bytes, mime): (Vec<u8>, String)) -> Result<Self, Self::Error> {
+        if mime != MENU_ITEM_DND_MIME {
+            return Err(());
+        }
+        let bytes: [u8; 8] = bytes.try_into().map_err(|_| ())?;
+        Ok(Self(u64::from_le_bytes(bytes) as usize))
+    }
+}
+
+impl AllowedMimeTypes for MenuItemDrag {
+    fn allowed() -> Cow<'static, [String]> {
+        Cow::Owned(vec![MENU_ITEM_DND_MIME.to_string()])
+    }
+}
 
 #[derive(Clone, Debug)]
 pub enum DialogPage {
@@ -46,6 +148,8 @@ pub struct AppModel {
     menu_type_labels: Vec<String>,
     power_actions: Vec<PowerActionOption>,
     power_action_labels: Vec<String>,
+    dragging_item: Option<usize>,
+    drag_origin: Option<Vec<MenuItem>>,
 }
 
 #[derive(Debug, Clone)]
@@ -57,7 +161,10 @@ pub enum Message {
     AddItem(MenuItemType),
     SaveItem(usize, MenuItem),
     RemoveItem(usize),
-    MoveItem(OrderDirection, usize),
+    DragStart(usize),
+    DragEnter(usize),
+    DragCancel,
+    DragEnd,
     ResetMenu,
     DialogUpdate(DialogPage),
     DialogCancel,
@@ -65,12 +172,6 @@ pub enum Message {
     DialogRemoveItem(usize),
     DialogResetMenu,
     OpenUrl(String),
-}
-
-#[derive(Debug, Clone)]
-pub enum OrderDirection {
-    Up,
-    Down,
 }
 
 impl cosmic::Application for AppModel {
@@ -153,6 +254,8 @@ impl cosmic::Application for AppModel {
             menu_type_labels,
             power_actions,
             power_action_labels,
+            dragging_item: None,
+            drag_origin: None,
         };
 
         let command = app.update_title();
@@ -290,37 +393,38 @@ impl cosmic::Application for AppModel {
         page_content = page_content.push(Space::new().height(15));
 
         // Menu builder
-        let mut menu_item_controls = settings::section();
+        let mut menu_item_controls = widget::column::with_capacity(self.menu_items.len())
+            .spacing(theme::spacing().space_xxs);
         let menu_items = &self.menu_items;
 
         for (i, menu_item) in menu_items.iter().enumerate() {
-            let mut menu_item_row = widget::row([]).push(
-                widget::row::with_capacity(2)
-                    .push(
-                        widget::button::icon(widget::icon::from_name("pan-up-symbolic"))
-                            .on_press(Message::MoveItem(OrderDirection::Up, i)),
-                    )
-                    .push(
-                        widget::button::icon(widget::icon::from_name("pan-down-symbolic"))
-                            .on_press(Message::MoveItem(OrderDirection::Down, i)),
-                    ),
-            );
+            let is_dragged = self.dragging_item == Some(i);
+            let is_divider = menu_item.item_type() == MenuItemType::Divider;
+            let type_icon = match menu_item.item_type() {
+                MenuItemType::LaunchAction => "utilities-terminal-symbolic",
+                MenuItemType::PowerAction => "system-shutdown-symbolic",
+                _ => "",
+            };
+            let label = menu_item.label();
+            let drag_label = label.clone().unwrap_or_default();
 
-            // item icon if not Divider
-            if menu_item.item_type() != MenuItemType::Divider {
-                menu_item_row = menu_item_row.push(
-                    container(widget::icon::from_name(match menu_item.item_type() {
-                        MenuItemType::LaunchAction => "utilities-terminal-symbolic",
-                        MenuItemType::PowerAction => "system-shutdown-symbolic",
-                        _ => "",
-                    }))
-                    .padding([8, 15, 0, 10]),
-                )
-            }
+            let content: Element<'_, Message> = if is_dragged {
+                Space::new().height(Length::Fixed(32.0)).into()
+            } else {
+                let mut content = widget::row::with_capacity(5)
+                    .spacing(theme::spacing().space_xs)
+                    .align_y(Alignment::Center)
+                    .push(
+                        widget::icon::from_name("grip-lines-symbolic")
+                            .symbolic(true)
+                            .size(16),
+                    );
 
-            // item label and controls
-            menu_item_row = menu_item_row
-                .push(match menu_item.label() {
+                if !is_divider {
+                    content = content.push(widget::icon::from_name(type_icon).size(24));
+                }
+
+                content = content.push(match label {
                     Some(label) => {
                         let mut label_string = label;
                         let command_string = menu_item.command().unwrap_or_default();
@@ -330,46 +434,61 @@ impl cosmic::Application for AppModel {
                             label_string.push_str(&command_string);
                         }
 
-                        container(cosmic::widget::text(label_string))
-                            .width(Length::Fill)
-                            .padding([5, 10, 0, 0])
+                        Element::from(widget::text::body(label_string).width(Length::Fill))
                     }
-                    _ => container(widget::divider::horizontal::default().class(
-                        theme::Rule::custom(move |theme| {
-                            let cosmic = theme.cosmic();
-                            let divider_color = &cosmic.on_primary_component_color();
+                    None => container(divider_rule())
+                        .width(Length::Fill)
+                        .padding([0, 10])
+                        .into(),
+                });
 
-                            rule::Style {
-                                color: cosmic::iced::Color::from_rgb(
-                                    divider_color.red,
-                                    divider_color.green,
-                                    divider_color.blue,
-                                ),
-                                snap: false,
-                                radius: Radius::new(0),
-                                fill_mode: rule::FillMode::Full,
-                            }
-                        }),
-                    ))
-                    .padding([15, 10]),
+                content
+                    .push(
+                        widget::button::icon(widget::icon::from_name("edit-symbolic"))
+                            .on_press_maybe(match menu_item.item_type() {
+                                MenuItemType::Divider => None,
+                                _ => Some(Message::DialogEditItem(i, menu_item.clone())),
+                            }),
+                    )
+                    .push(
+                        widget::button::icon(widget::icon::from_name("edit-delete-symbolic"))
+                            .on_press(Message::DialogRemoveItem(i)),
+                    )
+                    .into()
+            };
+
+            let card =
+                container(content)
+                    .padding(8)
+                    .width(Length::Fill)
+                    .class(theme::Container::custom(move |theme| {
+                        card_style(theme, is_dragged)
+                    }));
+            let card = widget::mouse_area(card).interaction(if is_dragged {
+                cosmic::iced::mouse::Interaction::Grabbing
+            } else {
+                cosmic::iced::mouse::Interaction::Grab
+            });
+
+            let drag_source = widget::dnd_source::<Message, MenuItemDrag>(card)
+                .action(DndAction::Move)
+                .drag_content(move || MenuItemDrag(i))
+                .drag_icon(move |_| {
+                    let preview = menu_item_drag_preview(drag_label.clone(), type_icon, is_divider);
+                    let state = preview.as_widget().state();
+                    (preview, state, cosmic::iced::Vector::new(0.0, 0.0))
                 })
-                .push(
-                    widget::row::with_capacity(2)
-                        .push(
-                            widget::button::icon(widget::icon::from_name("edit-symbolic"))
-                                .on_press_maybe(match menu_item.item_type() {
-                                    MenuItemType::Divider => None,
-                                    _ => Some(Message::DialogEditItem(i, menu_item.clone())),
-                                }),
-                        )
-                        .push(
-                            widget::button::icon(widget::icon::from_name("edit-delete-symbolic"))
-                                .on_press(Message::DialogRemoveItem(i)),
-                        ),
-                );
+                .on_start(Some(Message::DragStart(i)))
+                .on_finish(Some(Message::DragEnd))
+                .on_cancel(Some(Message::DragCancel));
 
-            // apply row to list
-            menu_item_controls = menu_item_controls.add(cosmic::Element::from(menu_item_row));
+            let drop_target =
+                dnd_destination_for_data::<MenuItemDrag, Message>(drag_source, |_, _| {
+                    Message::DragEnd
+                })
+                .on_enter(move |_, _, _| Message::DragEnter(i));
+
+            menu_item_controls = menu_item_controls.push(cosmic::Element::from(drop_target));
         }
         page_content = page_content.push(menu_item_controls);
         page_content = page_content.push(Space::new().height(15));
@@ -680,30 +799,32 @@ impl cosmic::Application for AppModel {
                 self.dialog_pages.pop_front();
             }
 
-            Message::MoveItem(dir, i) => {
-                let j = match dir {
-                    OrderDirection::Up => {
-                        if i == 0 {
-                            i
-                        } else {
-                            i - 1
-                        }
-                    }
-                    OrderDirection::Down => {
-                        if i == self.menu_items.len() - 1 {
-                            i
-                        } else {
-                            i + 1
-                        }
-                    }
-                };
+            Message::DragStart(i) => {
+                self.dragging_item = Some(i);
+                self.drag_origin = Some(self.menu_items.clone());
+            }
 
-                if i != j {
-                    let a = self.menu_items[i].clone();
-                    let b = self.menu_items[j].clone();
-                    self.menu_items[j] = a;
-                    self.menu_items[i] = b;
+            Message::DragEnter(i) => {
+                if let Some(from) = self.dragging_item
+                    && from != i
+                    && i < self.menu_items.len()
+                {
+                    let item = self.menu_items.remove(from);
+                    self.menu_items.insert(i, item);
+                    self.dragging_item = Some(i);
                 }
+            }
+
+            Message::DragCancel => {
+                if let Some(origin) = self.drag_origin.take() {
+                    self.menu_items = origin;
+                }
+                self.dragging_item = None;
+            }
+
+            Message::DragEnd => {
+                self.dragging_item = None;
+                self.drag_origin = None;
             }
 
             Message::DialogResetMenu => {
