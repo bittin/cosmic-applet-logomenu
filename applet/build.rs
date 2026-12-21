@@ -1,7 +1,4 @@
-use std::{
-    env, fs,
-    path::{Path, PathBuf},
-};
+use std::{env, fs, path::PathBuf};
 
 use xdgen::{App, Context, FluentString};
 
@@ -30,7 +27,7 @@ fn main() {
         .expand_metainfo(metadata_dir.join("app.metainfo.xml"), &ctx)
         .expect("failed to generate metainfo");
 
-    let output = target_dir(&manifest_dir).join("xdgen");
+    let output = manifest_dir.join("../target/xdgen");
     fs::create_dir_all(&output).expect("failed to create xdgen output directory");
 
     fs::write(output.join(format!("{APP_ID}.desktop")), applet_desktop)
@@ -45,24 +42,4 @@ fn main() {
 
     println!("cargo:rerun-if-changed={}", metadata_dir.display());
     println!("cargo:rerun-if-changed={}", i18n_dir.display());
-}
-
-fn target_dir(manifest_dir: &Path) -> PathBuf {
-    if let Some(target_dir) = env::var_os("CARGO_TARGET_DIR") {
-        let target_dir = PathBuf::from(target_dir);
-        return if target_dir.is_absolute() {
-            target_dir
-        } else {
-            // Relative CARGO_TARGET_DIR is relative to the workspace root.
-            manifest_dir.join("..").join(target_dir)
-        };
-    }
-
-    // OUT_DIR is <target>/<profile>/build/<package>-<hash>/out.
-    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
-    out_dir
-        .ancestors()
-        .nth(4)
-        .expect("failed to determine target directory")
-        .to_path_buf()
 }
