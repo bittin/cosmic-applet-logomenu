@@ -6,11 +6,15 @@ use cosmic::app::{Core, Task};
 use cosmic::applet::{menu_button, padded_control};
 use cosmic::cosmic_config::{Config, CosmicConfigEntry};
 use cosmic::cosmic_theme::Spacing;
+use cosmic::cosmic_theme::palette::WithAlpha;
+use cosmic::iced::keyboard::{self, Key};
 use cosmic::iced::window::Id;
-use cosmic::iced::{Limits, Subscription};
+use cosmic::iced::{Alignment, Length, Limits, Subscription};
+use cosmic::iced::{Event, event::Status};
+use cosmic::theme;
 use cosmic::widget;
 use cosmic::{Application, Element};
-use liblog::{IMAGES, LogoMenuConfig, MenuItemType};
+use liblog::{IMAGES, LogoMenuConfig, MenuItem, MenuItemType};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -31,6 +35,7 @@ pub enum Message {
     PopupClosed(Id),
     Run(String),
     Action(power::PowerAction),
+    MenuKey(Id, char),
     Zbus(Result<(), zbus::Error>),
     ConfigUpdate(LogoMenuConfig),
 }
@@ -136,31 +141,17 @@ impl Application for LogoMenu {
 
         let mut content_list = widget::column([]).padding([8, 0]).spacing(0);
         for item in &config_menuitems.items {
-            match item.item_type() {
-                MenuItemType::LaunchAction => {
+            match activation_message(item) {
+                Some(message) => {
                     content_list = content_list.push(
-                        menu_button(widget::text::body(item.label().unwrap_or_default()))
-                            .on_press(Message::Run(item.command().unwrap_or_default())),
+                        menu_button(menu_item_label(
+                            item.label().unwrap_or_default(),
+                            item.keybind(),
+                        ))
+                        .on_press(message),
                     )
                 }
-                MenuItemType::PowerAction => {
-                    content_list = content_list.push(
-                        menu_button(widget::text::body(item.label().unwrap_or_default())).on_press(
-                            Message::Action(match item.command() {
-                                Some(command) => match command.as_ref() {
-                                    "Lock" => PowerAction::Lock,
-                                    "Logout" => PowerAction::LogOut,
-                                    "Suspend" => PowerAction::Suspend,
-                                    "Restart" => PowerAction::Restart,
-                                    "Shutdown" => PowerAction::Shutdown,
-                                    _ => PowerAction::LogOut,
-                                },
-                                _ => PowerAction::Shutdown,
-                            }),
-                        ),
-                    )
-                }
-                MenuItemType::Divider => {
+                None => {
                     content_list = content_list.push(
                         padded_control(widget::divider::horizontal::default())
                             .padding([space_xxs, space_s]),
@@ -173,11 +164,17 @@ impl Application for LogoMenu {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        Subscription::batch(vec![
+        let mut subscriptions = vec![
             self.core
                 .watch_config(ID)
                 .map(|res| Message::ConfigUpdate(res.config)),
-        ])
+        ];
+
+        if self.popup.is_some() {
+            subscriptions.push(cosmic::iced::event::listen_with(menu_key_event));
+        }
+
+        Subscription::batch(subscriptions)
     }
 
     fn update(&mut self, message: Self::Message) -> Task<Self::Message> {
@@ -237,6 +234,23 @@ impl Application for LogoMenu {
                     eprintln!("cosmic-ext-applet-logomenu ERROR: '{}'", e);
                 }
             }
+            Message::MenuKey(window, key) => {
+                if self.popup != Some(window) {
+                    return Task::none();
+                }
+
+                let activation = self
+                    .config
+                    .menu_items
+                    .items
+                    .iter()
+                    .find(|item| item.keybind().is_some_and(|k| k.eq_ignore_ascii_case(&key)))
+                    .and_then(activation_message);
+
+                if let Some(message) = activation {
+                    return self.update(message);
+                }
+            }
             Message::PopupClosed(id) => {
                 if self.popup.as_ref() == Some(&id) {
                     self.popup = None;
@@ -281,6 +295,61 @@ impl Application for LogoMenu {
     fn style(&self) -> std::option::Option<cosmic::iced::theme::Style> {
         Some(cosmic::applet::style())
     }
+}
+
+fn activation_message(item: &MenuItem) -> Option<Message> {
+    match item.item_type() {
+        MenuItemType::LaunchAction => Some(Message::Run(item.command().unwrap_or_default())),
+        MenuItemType::PowerAction => Some(Message::Action(match item.command() {
+            Some(command) => match command.as_ref() {
+                "Lock" => PowerAction::Lock,
+                "Logout" => PowerAction::LogOut,
+                "Suspend" => PowerAction::Suspend,
+                "Restart" => PowerAction::Restart,
+                "Shutdown" => PowerAction::Shutdown,
+                _ => PowerAction::LogOut,
+            },
+            _ => PowerAction::Shutdown,
+        })),
+        MenuItemType::Divider => None,
+    }
+}
+
+fn menu_key_event(event: Event, status: Status, window: Id) -> Option<Message> {
+    match event {
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: Key::Character(text),
+            modifiers,
+            ..
+        }) if status == Status::Ignored
+            && !modifiers.control()
+            && !modifiers.alt()
+            && !modifiers.logo() =>
+        {
+            text.chars().next().map(|c| Message::MenuKey(window, c))
+        }
+        _ => None,
+    }
+}
+
+fn menu_item_label<'a>(label: String, keybind: Option<char>) -> Element<'a, Message> {
+    let mut row = widget::row::with_capacity(2)
+        .push(widget::text::body(label).width(Length::Fill))
+        .align_y(Alignment::Center);
+
+    if let Some(keybind) = keybind {
+        row = row.push(
+            widget::text::body(keybind.to_uppercase().to_string()).class(theme::Text::Color(
+                theme::active()
+                    .cosmic()
+                    .on_bg_component_color()
+                    .with_alpha(0.75)
+                    .into(),
+            )),
+        );
+    }
+
+    row.into()
 }
 
 fn close_popup(mut popup: Option<Id>) -> Task<Message> {

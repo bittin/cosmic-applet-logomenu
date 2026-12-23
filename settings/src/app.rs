@@ -2,6 +2,7 @@
 
 use crate::config::{load_config, update_config};
 use cosmic::cosmic_config::Config;
+use cosmic::cosmic_theme::palette::WithAlpha;
 use cosmic::iced::clipboard::dnd::DndAction;
 use cosmic::iced::clipboard::mime::{AllowedMimeTypes, AsMimeTypes};
 use cosmic::iced::widget::rule;
@@ -442,14 +443,31 @@ impl cosmic::Application for AppModel {
                         .into(),
                 });
 
-                content
-                    .push(
+                if let Some(keybind) = menu_item.keybind() {
+                    content = content.push(
+                        widget::text::body(keybind.to_uppercase().to_string()).class(
+                            theme::Text::Color(
+                                theme::active()
+                                    .cosmic()
+                                    .on_bg_component_color()
+                                    .with_alpha(0.75)
+                                    .into(),
+                            ),
+                        ),
+                    );
+                }
+
+                if menu_item.item_type() != MenuItemType::Divider {
+                    content = content.push(
                         widget::button::icon(widget::icon::from_name("edit-symbolic"))
                             .on_press_maybe(match menu_item.item_type() {
                                 MenuItemType::Divider => None,
                                 _ => Some(Message::DialogEditItem(i, menu_item.clone())),
                             }),
-                    )
+                    );
+                }
+
+                content
                     .push(
                         widget::button::icon(widget::icon::from_name("edit-delete-symbolic"))
                             .on_press(Message::DialogRemoveItem(i)),
@@ -524,6 +542,11 @@ impl cosmic::Application for AppModel {
             DialogPage::EditItem(i, menu_item) => {
                 let label = menu_item.label().unwrap_or_default();
                 let command = menu_item.command().unwrap_or_default();
+                let keybind_text = menu_item
+                    .keybind()
+                    .map(|c| c.to_string())
+                    .unwrap_or_default()
+                    .to_uppercase();
                 let item_type = menu_item.item_type();
 
                 let type_input = {
@@ -651,8 +674,43 @@ impl cosmic::Application for AppModel {
                     )
                 };
 
+                let keybind_taken = menu_item.keybind().is_some_and(|key| {
+                    self.menu_items.iter().enumerate().any(|(j, other)| {
+                        j != *i
+                            && other
+                                .keybind()
+                                .is_some_and(|k| k.eq_ignore_ascii_case(&key))
+                    })
+                });
+
+                let keybind_input = widget::container(
+                    widget::row::with_capacity(2)
+                        .push(
+                            widget::text(fl!("keybind"))
+                                .align_y(Alignment::Center)
+                                .height(30)
+                                .width(120),
+                        )
+                        .push(
+                            widget::text_input("", keybind_text)
+                                .on_input(move |value| {
+                                    Message::DialogUpdate(DialogPage::EditItem(
+                                        *i,
+                                        MenuItem {
+                                            keybind: value
+                                                .chars()
+                                                .last()
+                                                .filter(|c| c.is_alphanumeric()),
+                                            ..menu_item.clone()
+                                        },
+                                    ))
+                                })
+                                .width(Length::Fill),
+                        ),
+                );
+
                 // validation
-                let complete_maybe = if label.is_empty() {
+                let complete_maybe = if label.is_empty() || keybind_taken {
                     None
                 } else {
                     Some(Message::SaveItem(*i, menu_item.clone()))
@@ -665,17 +723,23 @@ impl cosmic::Application for AppModel {
                 let cancel_button =
                     widget::button::standard(fl!("cancel")).on_press(Message::DialogCancel);
 
-                widget::dialog()
+                let mut dialog = widget::dialog()
                     .title(fl!("edit-menu-item"))
                     .control(
                         widget::ListColumn::default()
                             .add(type_input)
                             .add(label_input)
-                            .add(command_input),
+                            .add(command_input)
+                            .add(keybind_input),
                     )
                     .primary_action(save_button)
-                    .secondary_action(cancel_button)
-                    .apply(Element::from)
+                    .secondary_action(cancel_button);
+
+                if keybind_taken {
+                    dialog = dialog.tertiary_action(widget::text::caption(fl!("keybind-in-use")));
+                }
+
+                dialog.apply(Element::from)
             }
 
             DialogPage::RemoveItem(i) => widget::dialog()

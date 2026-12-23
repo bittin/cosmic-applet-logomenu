@@ -95,7 +95,7 @@ impl MenuItem {
         self.command.clone()
     }
     pub fn keybind(&self) -> Option<char> {
-        self.keybind.clone()
+        self.keybind
     }
 }
 
