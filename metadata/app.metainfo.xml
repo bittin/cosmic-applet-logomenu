@@ -73,15 +73,16 @@
     <category>Utility</category>
   </categories>
   <releases>
-    <release version="0.9.0" date="2026-11-05">
+    <release version="0.10.0" date="2026-12-23">
       <url type="details">
-        https://github.com/cappsyco/cosmic-ext-applet-logomenu/releases/tag/v0.9.0
+        https://github.com/cappsyco/cosmic-ext-applet-logomenu/releases/tag/v0.10.0
       </url>
       <description>
-        <p>0.9.0</p>
+        <p>0.10.0</p>
         <ul>
-            <li>Rebased to the latest libcosmic</li>
-            <li>Polish localisation updates</li>
+            <li>Added drag and drop reordering for menu items in the Settings app</li>
+            <li>Added support for assigning keybinds to menu items</li>
+            <li>Updated libcosmic to fix the system font not being used in the applet</li>
         </ul>
       </description>
     </release>

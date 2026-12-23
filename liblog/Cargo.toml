@@ -6,7 +6,7 @@ edition.workspace = true
 repository.workspace = true
 
 [dependencies]
-rust-embed = "8.14.0"
+rust-embed = { version = "8.14.0", features = ["debug-embed"] }
 phf = { version = "0.14.0", "features" = ["macros"] }
 serde.workspace = true
 cosmic-config.workspace = true
