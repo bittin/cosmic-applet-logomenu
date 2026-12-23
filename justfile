@@ -84,8 +84,20 @@ dev *args:
     cargo fmt
     just run {{args}}
 
+# Checks that the xdgen output from `applet/build.rs` exists
+check-xdgen:
+    #!/usr/bin/env bash
+    missing=0
+    for f in "{{desktop-src1}}" "{{desktop-src2}}" "{{metainfo-src}}"; do
+        if [ ! -f "$f" ]; then
+            echo "missing generated file: $f (run 'just build-release' first)" >&2
+            missing=1
+        fi
+    done
+    exit $missing
+
 # Installs files
-install:
+install: check-xdgen
     install -Dm0755 {{bin-src1}} {{bin-dst1}}
     install -Dm0755 {{bin-src2}} {{bin-dst2}}
     install -Dm0644 {{desktop-src1}} {{desktop-dst1}}
