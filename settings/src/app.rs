@@ -2,7 +2,6 @@
 
 use crate::config::{load_config, update_config};
 use cosmic::cosmic_config::Config;
-use cosmic::cosmic_theme::palette::WithAlpha;
 use cosmic::iced::clipboard::dnd::DndAction;
 use cosmic::iced::clipboard::mime::{AllowedMimeTypes, AsMimeTypes};
 use cosmic::iced::widget::rule;
@@ -429,10 +428,20 @@ impl cosmic::Application for AppModel {
                     Some(label) => {
                         let mut label_string = label;
                         let command_string = menu_item.command().unwrap_or_default();
+                        let keybind_string = menu_item
+                            .keybind()
+                            .map(|c| c.to_string())
+                            .unwrap_or_default()
+                            .to_uppercase();
 
                         if !command_string.is_empty() {
                             label_string.push_str("   ::   ");
                             label_string.push_str(&command_string);
+                        }
+
+                        if !keybind_string.is_empty() {
+                            label_string.push_str("   ::   ");
+                            label_string.push_str(&keybind_string);
                         }
 
                         Element::from(widget::text::body(label_string).width(Length::Fill))
@@ -442,20 +451,6 @@ impl cosmic::Application for AppModel {
                         .padding([0, 10])
                         .into(),
                 });
-
-                if let Some(keybind) = menu_item.keybind() {
-                    content = content.push(
-                        widget::text::body(keybind.to_uppercase().to_string()).class(
-                            theme::Text::Color(
-                                theme::active()
-                                    .cosmic()
-                                    .on_bg_component_color()
-                                    .with_alpha(0.75)
-                                    .into(),
-                            ),
-                        ),
-                    );
-                }
 
                 if menu_item.item_type() != MenuItemType::Divider {
                     content = content.push(

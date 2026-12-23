@@ -12,7 +12,7 @@ xdgen = "0.1.0"
 serde.workspace = true
 zbus = { version = "6.8.0", default-features = false }
 cosmic-login1-zbus = { git = "https://github.com/pop-os/dbus-settings-bindings", rev = "895b6a1015cd82f1f78de4f766584c0f3cbe8200" }
-rustix = { version = "1.1.6", features = ["process"] }
+rustix = { version = "1.1.7", features = ["process"] }
 liblog.workspace = true
 
 [dependencies.libcosmic]
